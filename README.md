@@ -24,6 +24,12 @@ An independent Windows desktop interface for selected workflows from [Microsoft 
 
 The release is a self-contained, single-file Windows x64 build—you do not need to install .NET separately or download `MAS_AIO.cmd` manually.
 
+## Automated builds and releases
+
+GitHub Actions runs the test suite for pull requests and pushes to `main`. To publish a new version, push a new tag in `vMAJOR.MINOR.PATCH` format (for example, `v1.2.3`). Actions checks out that tagged source, runs the tests, builds the self-contained Windows x64 `MAS_GUI.exe`, and creates a GitHub Release with the executable attached. Wait for the workflow to finish successfully before sharing the download link.
+
+The executable is built when the version tag is pushed—not separately each time someone clicks Download. Everyone downloads the same tested executable from that Release.
+
 ## Smart App Control blocked the app
 
 <p align="center">

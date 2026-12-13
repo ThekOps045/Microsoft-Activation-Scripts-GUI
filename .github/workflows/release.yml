@@ -1,0 +1,71 @@
+name: Build and publish release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Validate release tag
+        id: version
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
+            throw "Release tag '$tag' must use the vMAJOR.MINOR.PATCH format, such as v1.2.3."
+          }
+          "value=$($Matches.version)" >> $env:GITHUB_OUTPUT
+
+      - name: Run tests
+        run: dotnet test ".\MAS GUI\Tests\ReleaseIntegrity.Tests\ReleaseIntegrity.Tests.csproj" --configuration Release
+
+      - name: Publish single-file Windows executable
+        shell: pwsh
+        run: |
+          $publishDirectory = Join-Path $env:RUNNER_TEMP "mas-gui-publish"
+          dotnet publish ".\MAS GUI\MySystemGui.csproj" `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:DebugType=None `
+            "-p:Version=${{ steps.version.outputs.value }}" `
+            --output $publishDirectory
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "dotnet publish failed with exit code $LASTEXITCODE."
+          }
+
+          $executables = @(Get-ChildItem $publishDirectory -File)
+          if ($executables.Count -ne 1 -or $executables[0].Name -ne "MAS_GUI.exe") {
+            throw "Publish output must contain exactly one MAS_GUI.exe."
+          }
+
+          $hash = (Get-FileHash $executables[0].FullName -Algorithm SHA256).Hash
+          Write-Output "Built MAS_GUI.exe ($($executables[0].Length) bytes), SHA-256: $hash"
+          "PUBLISH_DIRECTORY=$publishDirectory" >> $env:GITHUB_ENV
+
+      - name: Create GitHub Release and upload executable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME `
+            (Join-Path $env:PUBLISH_DIRECTORY "MAS_GUI.exe") `
+            --verify-tag `
+            --title "MAS GUI $env:GITHUB_REF_NAME" `
+            --generate-notes
